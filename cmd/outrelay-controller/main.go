@@ -17,6 +17,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -26,6 +28,7 @@ import (
 	"syscall"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 
 	pb "github.com/boanlab/OutRelay/lib/control/v1"
 	"github.com/boanlab/OutRelay/lib/observe"
@@ -46,6 +49,13 @@ func main() {
 		logFormat   = flag.String("log-format", "text", "log format: text or json")
 		logLevel    = flag.String("log-level", "info", "log level: debug, info, warn, error")
 		showVersion = flag.Bool("version", false, "print version and exit")
+		// mTLS for the gRPC listener. All three flags must be set
+		// together to enable TLS; if any is empty the server falls
+		// back to insecure plaintext (current default — preserves
+		// the in-process test harness path).
+		certPath = flag.String("cert", "", "PEM-encoded server cert. Set with -key and -ca to enable mTLS.")
+		keyPath  = flag.String("key", "", "PEM-encoded server key.")
+		caPath   = flag.String("ca", "", "PEM-encoded client CA bundle. Relays must present a cert signed by it.")
 	)
 	flag.Parse()
 	if *showVersion {
@@ -74,7 +84,18 @@ func main() {
 		}()
 	}
 
-	srv := grpc.NewServer()
+	srvOpts, err := buildServerOpts(*certPath, *keyPath, *caPath)
+	if err != nil {
+		logger.Error("controller: load tls", "err", err)
+		os.Exit(1)
+	}
+	if len(srvOpts) > 0 {
+		logger.Info("controller: gRPC mTLS enabled",
+			"cert", *certPath, "ca", *caPath)
+	} else {
+		logger.Warn("controller: gRPC TLS disabled — peers connect in plaintext (set -cert/-key/-ca to enable)")
+	}
+	srv := grpc.NewServer(srvOpts...)
 	pb.RegisterRegistryServer(srv, registry.New(st, logger))
 	pb.RegisterPolicyServer(srv, policy.New(st, logger))
 	pb.RegisterAuditServer(srv, audit.New(st, obsReg, logger))
@@ -96,6 +117,41 @@ func main() {
 		logger.Error("serve", "err", err)
 		os.Exit(1)
 	}
+}
+
+// buildServerOpts returns gRPC server options for mTLS when all three
+// PEM paths are set; otherwise it returns nil and the caller falls
+// back to plaintext. A partial config (only cert+key, or only ca) is
+// an operator error and surfaces as a startup failure rather than
+// silently downgrading.
+func buildServerOpts(certPath, keyPath, caPath string) ([]grpc.ServerOption, error) {
+	anySet := certPath != "" || keyPath != "" || caPath != ""
+	allSet := certPath != "" && keyPath != "" && caPath != ""
+	if !anySet {
+		return nil, nil
+	}
+	if !allSet {
+		return nil, fmt.Errorf("controller: -cert/-key/-ca must all be set or all be empty")
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("controller: load cert/key: %w", err)
+	}
+	caPEM, err := os.ReadFile(caPath)
+	if err != nil {
+		return nil, fmt.Errorf("controller: read ca: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("controller: ca bundle %q contained no PEM cert", caPath)
+	}
+	tlsConf := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		ClientCAs:    pool,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		MinVersion:   tls.VersionTLS13,
+	}
+	return []grpc.ServerOption{grpc.Creds(credentials.NewTLS(tlsConf))}, nil
 }
 
 func newLogger(format, level string) *slog.Logger {
