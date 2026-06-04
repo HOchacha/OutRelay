@@ -86,6 +86,12 @@ const (
 	FrameTypeCandidateAnswer   FrameType = 0x123
 	FrameTypeMigrateToP2P      FrameType = 0x124
 	FrameTypeMigrateToRelay    FrameType = 0x125
+	// FrameTypeForwardResume is sent by both agents after a relay-side
+	// reconnect for each FORWARD-mode stream they still hold. The
+	// relay's forwardMatcher pairs the halves by stream_id and re-emits
+	// AllocGranted for both. Phase 2 of forward-mode recovery; see
+	// hocha-work/forward-resume-flow.md.
+	FrameTypeForwardResume FrameType = 0x126
 )
 
 // Inter-relay forwarding frames. When a target service lives on a

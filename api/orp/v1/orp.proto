@@ -159,6 +159,26 @@ message MigrateToRelay {
   string reason             = 4; // "rtt_timeout" | "loss_threshold" | "peer_close"
 }
 
+// FrameTypeForwardResume (0x126) — agent -> relay (control stream).
+//
+// Sent by both agents after a relay-side reconnect for each
+// forward-mode stream still held by a ResumableForwardStream wrapper.
+// The relay's forwardMatcher pairs the two halves by stream_id within
+// a TTL window; on pair, the relay allocates fresh forward-plane
+// allocation ids and emits AllocGranted (with the same stream_id) to
+// both agents so they can rebuild the forward.Conn + e2e QUIC tunnel.
+//
+// my_position / peer_ack_position are application-layer byte counters
+// inside the e2e QUIC tunnel — opaque to the relay (which never sees
+// the tunnel's plaintext). They flow through to the peer agent so its
+// tunnel-internal STREAM_RESUME on the new direct stream can drive
+// the gap retransmission.
+message ForwardResume {
+  uint64 stream_id          = 1;
+  uint64 my_position        = 2;
+  uint64 peer_ack_position  = 3;
+}
+
 // FrameTypeStreamAccept (0x012) — provider-side agent -> relay.
 message StreamAccept {}
 
