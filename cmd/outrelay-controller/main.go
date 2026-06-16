@@ -137,6 +137,7 @@ func buildServerOpts(certPath, keyPath, caPath string) ([]grpc.ServerOption, err
 	if err != nil {
 		return nil, fmt.Errorf("controller: load cert/key: %w", err)
 	}
+	// #nosec G304 -- caPath is an operator-supplied CLI flag and is trusted input.
 	caPEM, err := os.ReadFile(caPath)
 	if err != nil {
 		return nil, fmt.Errorf("controller: read ca: %w", err)

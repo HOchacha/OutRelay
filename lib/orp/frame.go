@@ -92,6 +92,21 @@ const (
 	// AllocGranted for both. Phase 2 of forward-mode recovery; see
 	// hocha-work/forward-resume-flow.md.
 	FrameTypeForwardResume FrameType = 0x126
+	// FrameTypeForwardRegister is sent by an agent on the control
+	// stream right after it receives AllocGranted. The relay verifies
+	// that the cert URI on this connection owns the alloc (OwnerOf
+	// matches ac.uri) and arms a pending entry keyed by the agent's
+	// nonce; the agent concurrently sends a UDP punch packet carrying
+	// the same nonce, and the plane binds the punch src to the alloc
+	// only on nonce match. This is what makes the UDP register
+	// authenticated — without a matching control-plane ForwardRegister,
+	// the punch is dropped.
+	FrameTypeForwardRegister FrameType = 0x127
+	// FrameTypeForwardRegisterReject is the relay's negative answer
+	// to a ForwardRegister: the cert URI did not own the claimed
+	// alloc, the alloc was never issued, or the punch never landed
+	// before the pending TTL expired.
+	FrameTypeForwardRegisterReject FrameType = 0x128
 )
 
 // Inter-relay forwarding frames. When a target service lives on a

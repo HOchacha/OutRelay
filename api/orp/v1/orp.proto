@@ -179,6 +179,35 @@ message ForwardResume {
   uint64 peer_ack_position  = 3;
 }
 
+// FrameTypeForwardRegister (0x127) — agent -> relay (control stream).
+//
+// Sent right after AllocGranted. The agent generates a 16-byte random
+// nonce and broadcasts it twice: once here on the mTLS-protected
+// control stream, and once embedded in the UDP "punch" packet it sends
+// to the forward endpoint. The relay verifies that the cert URI on
+// this connection owns alloc_id (forward.Plane.OwnerOf == ac.uri) and
+// arms a pending entry keyed by the nonce; when the matching UDP punch
+// arrives, the plane binds the punch's src to the alloc.
+//
+// If the cert URI does not own the alloc, or the alloc is unknown, or
+// the punch never lands before the pending TTL elapses, the relay
+// sends FrameTypeForwardRegisterReject and the agent must abandon the
+// stream.
+message ForwardRegister {
+  uint32 alloc_id    = 1;
+  bytes  punch_nonce = 2;  // 16 bytes, agent-generated random
+}
+
+// FrameTypeForwardRegisterReject (0x128) — relay -> agent (control stream).
+//
+// Negative response to ForwardRegister. reason is a stable short string
+// suitable for logging and for agent-side error mapping: "owner_mismatch",
+// "unknown_alloc", "punch_timeout".
+message ForwardRegisterReject {
+  uint32 alloc_id = 1;
+  string reason   = 2;
+}
+
 // FrameTypeStreamAccept (0x012) — provider-side agent -> relay.
 message StreamAccept {}
 

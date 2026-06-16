@@ -1033,6 +1033,129 @@ func (x *ForwardResume) GetPeerAckPosition() uint64 {
 	return 0
 }
 
+// FrameTypeForwardRegister (0x127) — agent -> relay (control stream).
+//
+// Sent right after AllocGranted. The agent generates a 16-byte random
+// nonce and broadcasts it twice: once here on the mTLS-protected
+// control stream, and once embedded in the UDP "punch" packet it sends
+// to the forward endpoint. The relay verifies that the cert URI on
+// this connection owns alloc_id (forward.Plane.OwnerOf == ac.uri) and
+// arms a pending entry keyed by the nonce; when the matching UDP punch
+// arrives, the plane binds the punch's src to the alloc.
+//
+// If the cert URI does not own the alloc, or the alloc is unknown, or
+// the punch never lands before the pending TTL elapses, the relay
+// sends FrameTypeForwardRegisterReject and the agent must abandon the
+// stream.
+type ForwardRegister struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AllocId       uint32                 `protobuf:"varint,1,opt,name=alloc_id,json=allocId,proto3" json:"alloc_id,omitempty"`
+	PunchNonce    []byte                 `protobuf:"bytes,2,opt,name=punch_nonce,json=punchNonce,proto3" json:"punch_nonce,omitempty"` // 16 bytes, agent-generated random
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ForwardRegister) Reset() {
+	*x = ForwardRegister{}
+	mi := &file_orp_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ForwardRegister) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ForwardRegister) ProtoMessage() {}
+
+func (x *ForwardRegister) ProtoReflect() protoreflect.Message {
+	mi := &file_orp_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ForwardRegister.ProtoReflect.Descriptor instead.
+func (*ForwardRegister) Descriptor() ([]byte, []int) {
+	return file_orp_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ForwardRegister) GetAllocId() uint32 {
+	if x != nil {
+		return x.AllocId
+	}
+	return 0
+}
+
+func (x *ForwardRegister) GetPunchNonce() []byte {
+	if x != nil {
+		return x.PunchNonce
+	}
+	return nil
+}
+
+// FrameTypeForwardRegisterReject (0x128) — relay -> agent (control stream).
+//
+// Negative response to ForwardRegister. reason is a stable short string
+// suitable for logging and for agent-side error mapping: "owner_mismatch",
+// "unknown_alloc", "punch_timeout".
+type ForwardRegisterReject struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AllocId       uint32                 `protobuf:"varint,1,opt,name=alloc_id,json=allocId,proto3" json:"alloc_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ForwardRegisterReject) Reset() {
+	*x = ForwardRegisterReject{}
+	mi := &file_orp_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ForwardRegisterReject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ForwardRegisterReject) ProtoMessage() {}
+
+func (x *ForwardRegisterReject) ProtoReflect() protoreflect.Message {
+	mi := &file_orp_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ForwardRegisterReject.ProtoReflect.Descriptor instead.
+func (*ForwardRegisterReject) Descriptor() ([]byte, []int) {
+	return file_orp_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ForwardRegisterReject) GetAllocId() uint32 {
+	if x != nil {
+		return x.AllocId
+	}
+	return 0
+}
+
+func (x *ForwardRegisterReject) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // FrameTypeStreamAccept (0x012) — provider-side agent -> relay.
 type StreamAccept struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1042,7 +1165,7 @@ type StreamAccept struct {
 
 func (x *StreamAccept) Reset() {
 	*x = StreamAccept{}
-	mi := &file_orp_proto_msgTypes[16]
+	mi := &file_orp_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1054,7 +1177,7 @@ func (x *StreamAccept) String() string {
 func (*StreamAccept) ProtoMessage() {}
 
 func (x *StreamAccept) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[16]
+	mi := &file_orp_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1067,7 +1190,7 @@ func (x *StreamAccept) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAccept.ProtoReflect.Descriptor instead.
 func (*StreamAccept) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{16}
+	return file_orp_proto_rawDescGZIP(), []int{18}
 }
 
 // FrameTypeStreamReject (0x013) — provider-side agent -> relay.
@@ -1081,7 +1204,7 @@ type StreamReject struct {
 
 func (x *StreamReject) Reset() {
 	*x = StreamReject{}
-	mi := &file_orp_proto_msgTypes[17]
+	mi := &file_orp_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1093,7 +1216,7 @@ func (x *StreamReject) String() string {
 func (*StreamReject) ProtoMessage() {}
 
 func (x *StreamReject) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[17]
+	mi := &file_orp_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1106,7 +1229,7 @@ func (x *StreamReject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamReject.ProtoReflect.Descriptor instead.
 func (*StreamReject) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{17}
+	return file_orp_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StreamReject) GetCode() uint32 {
@@ -1143,7 +1266,7 @@ type AllocGranted struct {
 
 func (x *AllocGranted) Reset() {
 	*x = AllocGranted{}
-	mi := &file_orp_proto_msgTypes[18]
+	mi := &file_orp_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1155,7 +1278,7 @@ func (x *AllocGranted) String() string {
 func (*AllocGranted) ProtoMessage() {}
 
 func (x *AllocGranted) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[18]
+	mi := &file_orp_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1168,7 +1291,7 @@ func (x *AllocGranted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllocGranted.ProtoReflect.Descriptor instead.
 func (*AllocGranted) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{18}
+	return file_orp_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AllocGranted) GetStreamId() uint64 {
@@ -1213,7 +1336,7 @@ type StreamReady struct {
 
 func (x *StreamReady) Reset() {
 	*x = StreamReady{}
-	mi := &file_orp_proto_msgTypes[19]
+	mi := &file_orp_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1225,7 +1348,7 @@ func (x *StreamReady) String() string {
 func (*StreamReady) ProtoMessage() {}
 
 func (x *StreamReady) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[19]
+	mi := &file_orp_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1238,7 +1361,7 @@ func (x *StreamReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamReady.ProtoReflect.Descriptor instead.
 func (*StreamReady) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{19}
+	return file_orp_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StreamReady) GetStreamId() uint64 {
@@ -1328,7 +1451,14 @@ const file_orp_proto_rawDesc = "" +
 	"\tstream_id\x18\x01 \x01(\x04R\bstreamId\x12\x1f\n" +
 	"\vmy_position\x18\x02 \x01(\x04R\n" +
 	"myPosition\x12*\n" +
-	"\x11peer_ack_position\x18\x03 \x01(\x04R\x0fpeerAckPosition\"\x0e\n" +
+	"\x11peer_ack_position\x18\x03 \x01(\x04R\x0fpeerAckPosition\"M\n" +
+	"\x0fForwardRegister\x12\x19\n" +
+	"\balloc_id\x18\x01 \x01(\rR\aallocId\x12\x1f\n" +
+	"\vpunch_nonce\x18\x02 \x01(\fR\n" +
+	"punchNonce\"J\n" +
+	"\x15ForwardRegisterReject\x12\x19\n" +
+	"\balloc_id\x18\x01 \x01(\rR\aallocId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x0e\n" +
 	"\fStreamAccept\":\n" +
 	"\fStreamReject\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n" +
@@ -1353,28 +1483,30 @@ func file_orp_proto_rawDescGZIP() []byte {
 	return file_orp_proto_rawDescData
 }
 
-var file_orp_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_orp_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_orp_proto_goTypes = []any{
-	(*Hello)(nil),             // 0: outrelay.orp.v1.Hello
-	(*HelloAck)(nil),          // 1: outrelay.orp.v1.HelloAck
-	(*Register)(nil),          // 2: outrelay.orp.v1.Register
-	(*RegisterAck)(nil),       // 3: outrelay.orp.v1.RegisterAck
-	(*OpenStream)(nil),        // 4: outrelay.orp.v1.OpenStream
-	(*IncomingStream)(nil),    // 5: outrelay.orp.v1.IncomingStream
-	(*StreamCheckpoint)(nil),  // 6: outrelay.orp.v1.StreamCheckpoint
-	(*StreamResume)(nil),      // 7: outrelay.orp.v1.StreamResume
-	(*ObservedAddrQuery)(nil), // 8: outrelay.orp.v1.ObservedAddrQuery
-	(*ObservedAddrResp)(nil),  // 9: outrelay.orp.v1.ObservedAddrResp
-	(*Candidate)(nil),         // 10: outrelay.orp.v1.Candidate
-	(*CandidateOffer)(nil),    // 11: outrelay.orp.v1.CandidateOffer
-	(*CandidateAnswer)(nil),   // 12: outrelay.orp.v1.CandidateAnswer
-	(*MigrateToP2P)(nil),      // 13: outrelay.orp.v1.MigrateToP2P
-	(*MigrateToRelay)(nil),    // 14: outrelay.orp.v1.MigrateToRelay
-	(*ForwardResume)(nil),     // 15: outrelay.orp.v1.ForwardResume
-	(*StreamAccept)(nil),      // 16: outrelay.orp.v1.StreamAccept
-	(*StreamReject)(nil),      // 17: outrelay.orp.v1.StreamReject
-	(*AllocGranted)(nil),      // 18: outrelay.orp.v1.AllocGranted
-	(*StreamReady)(nil),       // 19: outrelay.orp.v1.StreamReady
+	(*Hello)(nil),                 // 0: outrelay.orp.v1.Hello
+	(*HelloAck)(nil),              // 1: outrelay.orp.v1.HelloAck
+	(*Register)(nil),              // 2: outrelay.orp.v1.Register
+	(*RegisterAck)(nil),           // 3: outrelay.orp.v1.RegisterAck
+	(*OpenStream)(nil),            // 4: outrelay.orp.v1.OpenStream
+	(*IncomingStream)(nil),        // 5: outrelay.orp.v1.IncomingStream
+	(*StreamCheckpoint)(nil),      // 6: outrelay.orp.v1.StreamCheckpoint
+	(*StreamResume)(nil),          // 7: outrelay.orp.v1.StreamResume
+	(*ObservedAddrQuery)(nil),     // 8: outrelay.orp.v1.ObservedAddrQuery
+	(*ObservedAddrResp)(nil),      // 9: outrelay.orp.v1.ObservedAddrResp
+	(*Candidate)(nil),             // 10: outrelay.orp.v1.Candidate
+	(*CandidateOffer)(nil),        // 11: outrelay.orp.v1.CandidateOffer
+	(*CandidateAnswer)(nil),       // 12: outrelay.orp.v1.CandidateAnswer
+	(*MigrateToP2P)(nil),          // 13: outrelay.orp.v1.MigrateToP2P
+	(*MigrateToRelay)(nil),        // 14: outrelay.orp.v1.MigrateToRelay
+	(*ForwardResume)(nil),         // 15: outrelay.orp.v1.ForwardResume
+	(*ForwardRegister)(nil),       // 16: outrelay.orp.v1.ForwardRegister
+	(*ForwardRegisterReject)(nil), // 17: outrelay.orp.v1.ForwardRegisterReject
+	(*StreamAccept)(nil),          // 18: outrelay.orp.v1.StreamAccept
+	(*StreamReject)(nil),          // 19: outrelay.orp.v1.StreamReject
+	(*AllocGranted)(nil),          // 20: outrelay.orp.v1.AllocGranted
+	(*StreamReady)(nil),           // 21: outrelay.orp.v1.StreamReady
 }
 var file_orp_proto_depIdxs = []int32{
 	10, // 0: outrelay.orp.v1.CandidateOffer.candidates:type_name -> outrelay.orp.v1.Candidate
@@ -1398,7 +1530,7 @@ func file_orp_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orp_proto_rawDesc), len(file_orp_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
