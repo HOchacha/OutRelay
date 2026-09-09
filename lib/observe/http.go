@@ -39,6 +39,13 @@ func DebugMux(reg *Registry) http.Handler {
 // ServeDebug binds to addr and serves DebugMux(reg) until ctx cancels.
 // Blocks until the server stops.
 func ServeDebug(ctx context.Context, addr string, reg *Registry) error {
+	return ServeDebugHandler(ctx, addr, DebugMux(reg))
+}
+
+// ServeDebugHandler is ServeDebug with a caller-built handler, for
+// binaries that mount extra operator endpoints next to the standard
+// /debug/metrics and /debug/pprof set (see DebugMux).
+func ServeDebugHandler(ctx context.Context, addr string, h http.Handler) error {
 	if addr == "" {
 		return nil
 	}
@@ -47,7 +54,7 @@ func ServeDebug(ctx context.Context, addr string, reg *Registry) error {
 		return err
 	}
 	srv := &http.Server{
-		Handler:           DebugMux(reg),
+		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	// Background in the inner shutdown context is deliberate: by the

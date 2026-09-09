@@ -58,6 +58,7 @@ func main() {
 	out := flag.String("out", ".dev-pki", "output directory")
 	tenant := flag.String("tenant", "acme", "tenant / region label")
 	relayID := flag.String("relay-id", "r1", "relay id (used in URI: outrelay://<tenant>/relay/<id>)")
+	relayIDs := flag.String("relay-ids", "", "comma-separated relay ids for a multi-relay testbed (overrides -relay-id); the first one keeps the outrelay-relay-tls Secret name")
 	namespace := flag.String("namespace", "outrelay", "K8s namespace for emitted Secret manifests")
 	flag.Parse()
 
@@ -82,9 +83,17 @@ func main() {
 		log.Fatal(err)
 	}
 
-	relayName, err := identity.NewRelay(*tenant, *relayID)
-	if err != nil {
-		log.Fatal(err)
+	ids := []string{*relayID}
+	if *relayIDs != "" {
+		ids = strings.Split(*relayIDs, ",")
+	}
+	relayNames := make([]identity.Name, 0, len(ids))
+	for _, id := range ids {
+		n, err := identity.NewRelay(*tenant, strings.TrimSpace(id))
+		if err != nil {
+			log.Fatal(err)
+		}
+		relayNames = append(relayNames, n)
 	}
 	provName := identity.Name{Role: identity.RoleAgent, Tenant: *tenant, AgentID: uuid.MustParse(devProviderUUID)}
 	consName := identity.Name{Role: identity.RoleAgent, Tenant: *tenant, AgentID: uuid.MustParse(devConsumerUUID)}
@@ -94,11 +103,20 @@ func main() {
 		filePrefix string
 		secretName string
 	}
-	leaves := []leaf{
-		{relayName, "relay-" + *relayID, "outrelay-relay-tls"},
-		{provName, "agent-provider", "outrelay-agent-provider-tls"},
-		{consName, "agent-consumer", "outrelay-agent-consumer-tls"},
+	leaves := make([]leaf, 0, len(relayNames)+2)
+	for i, n := range relayNames {
+		// K8s Secret *name* (not a credential): the first relay keeps
+		// the name the manifests reference; extra relays are suffixed.
+		secretName := "outrelay-relay-tls" // #nosec G101
+		if i > 0 {
+			secretName = "outrelay-relay-" + n.RelayID + "-tls"
+		}
+		leaves = append(leaves, leaf{n, "relay-" + n.RelayID, secretName})
 	}
+	leaves = append(leaves,
+		leaf{provName, "agent-provider", "outrelay-agent-provider-tls"},
+		leaf{consName, "agent-consumer", "outrelay-agent-consumer-tls"},
+	)
 
 	type issued struct {
 		leaf
@@ -139,7 +157,9 @@ func main() {
 	fmt.Fprintln(os.Stderr, "agent URIs (use as --uri in manifests):")
 	fmt.Fprintln(os.Stderr, "  provider:", provName.String())
 	fmt.Fprintln(os.Stderr, "  consumer:", consName.String())
-	fmt.Fprintln(os.Stderr, "relay URI:", relayName.String())
+	for _, n := range relayNames {
+		fmt.Fprintln(os.Stderr, "relay URI:", n.String())
+	}
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "apply secrets with:")
 	fmt.Fprintf(os.Stderr, "  kubectl apply -f %s/secrets.yaml\n", *out)
