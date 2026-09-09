@@ -145,6 +145,14 @@ func (s *quicStream) CancelRead(code uint64) {
 	s.s.CancelRead(quic.StreamErrorCode(code))
 }
 
+// CancelWrite aborts the write side (QUIC RESET_STREAM): the peer's
+// Read returns a stream error instead of io.EOF. Not part of the
+// Stream interface — the relay's splice discovers it by type
+// assertion so the yamux fallback can keep its plain Close.
+func (s *quicStream) CancelWrite(code uint64) {
+	s.s.CancelWrite(quic.StreamErrorCode(code))
+}
+
 // CloseWrite half-closes the write side. quic-go's Stream.Close() is
 // already a write-only close (FIN); this alias lets callers
 // (splice.Bidirectional, agent bridges) discover the capability via a
