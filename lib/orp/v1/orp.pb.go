@@ -88,8 +88,13 @@ type HelloAck struct {
 	SessionId        string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	ServerTimeUnixMs int64                  `protobuf:"varint,2,opt,name=server_time_unix_ms,json=serverTimeUnixMs,proto3" json:"server_time_unix_ms,omitempty"`
 	AcceptedFeatures []string               `protobuf:"bytes,3,rep,name=accepted_features,json=acceptedFeatures,proto3" json:"accepted_features,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// successor_endpoints is the ordered list of relays (host:port) the
+	// agent should try, in order, if this relay becomes unreachable.
+	// Delivered at HELLO time because a crashed relay cannot tell anyone
+	// where to go afterwards. May be empty (single-relay deployments).
+	SuccessorEndpoints []string `protobuf:"bytes,4,rep,name=successor_endpoints,json=successorEndpoints,proto3" json:"successor_endpoints,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *HelloAck) Reset() {
@@ -139,6 +144,13 @@ func (x *HelloAck) GetServerTimeUnixMs() int64 {
 func (x *HelloAck) GetAcceptedFeatures() []string {
 	if x != nil {
 		return x.AcceptedFeatures
+	}
+	return nil
+}
+
+func (x *HelloAck) GetSuccessorEndpoints() []string {
+	if x != nil {
+		return x.SuccessorEndpoints
 	}
 	return nil
 }
@@ -323,8 +335,13 @@ type IncomingStream struct {
 	Method         string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
 	SourceAgentUri string                 `protobuf:"bytes,3,opt,name=source_agent_uri,json=sourceAgentUri,proto3" json:"source_agent_uri,omitempty"` // caller identity for policy / audit
 	StreamId       uint64                 `protobuf:"varint,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// resume_relays: where to send STREAM_RESUME for this stream if the
+	// current relay dies. The relay sends the *same* ordered list to the
+	// consumer (in STREAM_READY / ALLOC_GRANTED) so both halves converge
+	// on the same successor without coordination.
+	ResumeRelays  []string `protobuf:"bytes,5,rep,name=resume_relays,json=resumeRelays,proto3" json:"resume_relays,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IncomingStream) Reset() {
@@ -385,6 +402,97 @@ func (x *IncomingStream) GetStreamId() uint64 {
 	return 0
 }
 
+func (x *IncomingStream) GetResumeRelays() []string {
+	if x != nil {
+		return x.ResumeRelays
+	}
+	return nil
+}
+
+// FrameTypeGoaway (0x0FF) — relay -> agent (control stream).
+//
+// Planned relocation. The relay asks the agent to move its streams
+// elsewhere *before* the relay goes away (drain, upgrade, preempt,
+// rebalance). The agent forces a STREAM_CHECKPOINT, closes its link
+// and reconnects with STREAM_RESUME to the first reachable target;
+// the peer half of every stream receives the same GOAWAY (same
+// targets) from the same relay, so both halves meet on the same
+// successor. After deadline_ms the relay closes the link itself and
+// the agent falls back to the ordinary crash-recovery path.
+type Goaway struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stream_ids limits the request to these streams. Empty means every
+	// stream on this link, plus the link itself (re-home). Agents that
+	// hold a single link per session treat any GOAWAY as empty.
+	StreamIds []uint64 `protobuf:"varint,1,rep,packed,name=stream_ids,json=streamIds,proto3" json:"stream_ids,omitempty"`
+	// target_endpoints (host:port, in preference order) overrides the
+	// resume_relays / successor_endpoints the agent already holds.
+	// Empty means "use what you were given at stream open".
+	TargetEndpoints []string `protobuf:"bytes,2,rep,name=target_endpoints,json=targetEndpoints,proto3" json:"target_endpoints,omitempty"`
+	Reason          string   `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`                            // drain | upgrade | preempt | rebalance
+	DeadlineMs      uint32   `protobuf:"varint,4,opt,name=deadline_ms,json=deadlineMs,proto3" json:"deadline_ms,omitempty"` // relay force-closes the link after this
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *Goaway) Reset() {
+	*x = Goaway{}
+	mi := &file_orp_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Goaway) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Goaway) ProtoMessage() {}
+
+func (x *Goaway) ProtoReflect() protoreflect.Message {
+	mi := &file_orp_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Goaway.ProtoReflect.Descriptor instead.
+func (*Goaway) Descriptor() ([]byte, []int) {
+	return file_orp_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Goaway) GetStreamIds() []uint64 {
+	if x != nil {
+		return x.StreamIds
+	}
+	return nil
+}
+
+func (x *Goaway) GetTargetEndpoints() []string {
+	if x != nil {
+		return x.TargetEndpoints
+	}
+	return nil
+}
+
+func (x *Goaway) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *Goaway) GetDeadlineMs() uint32 {
+	if x != nil {
+		return x.DeadlineMs
+	}
+	return 0
+}
+
 // FrameTypeStreamCheckpoint (0x110) — agent -> agent (relay forwards).
 //
 // Periodically (default 100ms) each agent sends a checkpoint on its
@@ -403,7 +511,7 @@ type StreamCheckpoint struct {
 
 func (x *StreamCheckpoint) Reset() {
 	*x = StreamCheckpoint{}
-	mi := &file_orp_proto_msgTypes[6]
+	mi := &file_orp_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -415,7 +523,7 @@ func (x *StreamCheckpoint) String() string {
 func (*StreamCheckpoint) ProtoMessage() {}
 
 func (x *StreamCheckpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[6]
+	mi := &file_orp_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -428,7 +536,7 @@ func (x *StreamCheckpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamCheckpoint.ProtoReflect.Descriptor instead.
 func (*StreamCheckpoint) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{6}
+	return file_orp_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StreamCheckpoint) GetStreamId() uint64 {
@@ -471,7 +579,7 @@ type StreamResume struct {
 
 func (x *StreamResume) Reset() {
 	*x = StreamResume{}
-	mi := &file_orp_proto_msgTypes[7]
+	mi := &file_orp_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -483,7 +591,7 @@ func (x *StreamResume) String() string {
 func (*StreamResume) ProtoMessage() {}
 
 func (x *StreamResume) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[7]
+	mi := &file_orp_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -496,7 +604,7 @@ func (x *StreamResume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamResume.ProtoReflect.Descriptor instead.
 func (*StreamResume) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{7}
+	return file_orp_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StreamResume) GetStreamId() uint64 {
@@ -536,7 +644,7 @@ type ObservedAddrQuery struct {
 
 func (x *ObservedAddrQuery) Reset() {
 	*x = ObservedAddrQuery{}
-	mi := &file_orp_proto_msgTypes[8]
+	mi := &file_orp_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -548,7 +656,7 @@ func (x *ObservedAddrQuery) String() string {
 func (*ObservedAddrQuery) ProtoMessage() {}
 
 func (x *ObservedAddrQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[8]
+	mi := &file_orp_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -561,7 +669,7 @@ func (x *ObservedAddrQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedAddrQuery.ProtoReflect.Descriptor instead.
 func (*ObservedAddrQuery) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{8}
+	return file_orp_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ObservedAddrQuery) GetRequestId() uint64 {
@@ -583,7 +691,7 @@ type ObservedAddrResp struct {
 
 func (x *ObservedAddrResp) Reset() {
 	*x = ObservedAddrResp{}
-	mi := &file_orp_proto_msgTypes[9]
+	mi := &file_orp_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -595,7 +703,7 @@ func (x *ObservedAddrResp) String() string {
 func (*ObservedAddrResp) ProtoMessage() {}
 
 func (x *ObservedAddrResp) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[9]
+	mi := &file_orp_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -608,7 +716,7 @@ func (x *ObservedAddrResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedAddrResp.ProtoReflect.Descriptor instead.
 func (*ObservedAddrResp) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{9}
+	return file_orp_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ObservedAddrResp) GetRequestId() uint64 {
@@ -649,7 +757,7 @@ type Candidate struct {
 
 func (x *Candidate) Reset() {
 	*x = Candidate{}
-	mi := &file_orp_proto_msgTypes[10]
+	mi := &file_orp_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +769,7 @@ func (x *Candidate) String() string {
 func (*Candidate) ProtoMessage() {}
 
 func (x *Candidate) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[10]
+	mi := &file_orp_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,7 +782,7 @@ func (x *Candidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Candidate.ProtoReflect.Descriptor instead.
 func (*Candidate) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{10}
+	return file_orp_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Candidate) GetKind() string {
@@ -718,7 +826,7 @@ type CandidateOffer struct {
 
 func (x *CandidateOffer) Reset() {
 	*x = CandidateOffer{}
-	mi := &file_orp_proto_msgTypes[11]
+	mi := &file_orp_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +838,7 @@ func (x *CandidateOffer) String() string {
 func (*CandidateOffer) ProtoMessage() {}
 
 func (x *CandidateOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[11]
+	mi := &file_orp_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +851,7 @@ func (x *CandidateOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CandidateOffer.ProtoReflect.Descriptor instead.
 func (*CandidateOffer) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{11}
+	return file_orp_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CandidateOffer) GetStreamId() uint64 {
@@ -772,7 +880,7 @@ type CandidateAnswer struct {
 
 func (x *CandidateAnswer) Reset() {
 	*x = CandidateAnswer{}
-	mi := &file_orp_proto_msgTypes[12]
+	mi := &file_orp_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -784,7 +892,7 @@ func (x *CandidateAnswer) String() string {
 func (*CandidateAnswer) ProtoMessage() {}
 
 func (x *CandidateAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[12]
+	mi := &file_orp_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,7 +905,7 @@ func (x *CandidateAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CandidateAnswer.ProtoReflect.Descriptor instead.
 func (*CandidateAnswer) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{12}
+	return file_orp_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CandidateAnswer) GetStreamId() uint64 {
@@ -832,7 +940,7 @@ type MigrateToP2P struct {
 
 func (x *MigrateToP2P) Reset() {
 	*x = MigrateToP2P{}
-	mi := &file_orp_proto_msgTypes[13]
+	mi := &file_orp_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -844,7 +952,7 @@ func (x *MigrateToP2P) String() string {
 func (*MigrateToP2P) ProtoMessage() {}
 
 func (x *MigrateToP2P) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[13]
+	mi := &file_orp_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -857,7 +965,7 @@ func (x *MigrateToP2P) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateToP2P.ProtoReflect.Descriptor instead.
 func (*MigrateToP2P) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{13}
+	return file_orp_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MigrateToP2P) GetStreamId() uint64 {
@@ -903,7 +1011,7 @@ type MigrateToRelay struct {
 
 func (x *MigrateToRelay) Reset() {
 	*x = MigrateToRelay{}
-	mi := &file_orp_proto_msgTypes[14]
+	mi := &file_orp_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -915,7 +1023,7 @@ func (x *MigrateToRelay) String() string {
 func (*MigrateToRelay) ProtoMessage() {}
 
 func (x *MigrateToRelay) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[14]
+	mi := &file_orp_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -928,7 +1036,7 @@ func (x *MigrateToRelay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateToRelay.ProtoReflect.Descriptor instead.
 func (*MigrateToRelay) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{14}
+	return file_orp_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *MigrateToRelay) GetStreamId() uint64 {
@@ -984,7 +1092,7 @@ type ForwardResume struct {
 
 func (x *ForwardResume) Reset() {
 	*x = ForwardResume{}
-	mi := &file_orp_proto_msgTypes[15]
+	mi := &file_orp_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -996,7 +1104,7 @@ func (x *ForwardResume) String() string {
 func (*ForwardResume) ProtoMessage() {}
 
 func (x *ForwardResume) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[15]
+	mi := &file_orp_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1009,7 +1117,7 @@ func (x *ForwardResume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardResume.ProtoReflect.Descriptor instead.
 func (*ForwardResume) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{15}
+	return file_orp_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ForwardResume) GetStreamId() uint64 {
@@ -1057,7 +1165,7 @@ type ForwardRegister struct {
 
 func (x *ForwardRegister) Reset() {
 	*x = ForwardRegister{}
-	mi := &file_orp_proto_msgTypes[16]
+	mi := &file_orp_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1069,7 +1177,7 @@ func (x *ForwardRegister) String() string {
 func (*ForwardRegister) ProtoMessage() {}
 
 func (x *ForwardRegister) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[16]
+	mi := &file_orp_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1082,7 +1190,7 @@ func (x *ForwardRegister) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardRegister.ProtoReflect.Descriptor instead.
 func (*ForwardRegister) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{16}
+	return file_orp_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ForwardRegister) GetAllocId() uint32 {
@@ -1114,7 +1222,7 @@ type ForwardRegisterReject struct {
 
 func (x *ForwardRegisterReject) Reset() {
 	*x = ForwardRegisterReject{}
-	mi := &file_orp_proto_msgTypes[17]
+	mi := &file_orp_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1234,7 @@ func (x *ForwardRegisterReject) String() string {
 func (*ForwardRegisterReject) ProtoMessage() {}
 
 func (x *ForwardRegisterReject) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[17]
+	mi := &file_orp_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1139,7 +1247,7 @@ func (x *ForwardRegisterReject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardRegisterReject.ProtoReflect.Descriptor instead.
 func (*ForwardRegisterReject) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{17}
+	return file_orp_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ForwardRegisterReject) GetAllocId() uint32 {
@@ -1165,7 +1273,7 @@ type StreamAccept struct {
 
 func (x *StreamAccept) Reset() {
 	*x = StreamAccept{}
-	mi := &file_orp_proto_msgTypes[18]
+	mi := &file_orp_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1177,7 +1285,7 @@ func (x *StreamAccept) String() string {
 func (*StreamAccept) ProtoMessage() {}
 
 func (x *StreamAccept) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[18]
+	mi := &file_orp_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1190,7 +1298,7 @@ func (x *StreamAccept) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAccept.ProtoReflect.Descriptor instead.
 func (*StreamAccept) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{18}
+	return file_orp_proto_rawDescGZIP(), []int{19}
 }
 
 // FrameTypeStreamReject (0x013) — provider-side agent -> relay.
@@ -1204,7 +1312,7 @@ type StreamReject struct {
 
 func (x *StreamReject) Reset() {
 	*x = StreamReject{}
-	mi := &file_orp_proto_msgTypes[19]
+	mi := &file_orp_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1216,7 +1324,7 @@ func (x *StreamReject) String() string {
 func (*StreamReject) ProtoMessage() {}
 
 func (x *StreamReject) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[19]
+	mi := &file_orp_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1229,7 +1337,7 @@ func (x *StreamReject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamReject.ProtoReflect.Descriptor instead.
 func (*StreamReject) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{19}
+	return file_orp_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StreamReject) GetCode() uint32 {
@@ -1260,13 +1368,14 @@ type AllocGranted struct {
 	MyAllocation    uint32                 `protobuf:"varint,2,opt,name=my_allocation,json=myAllocation,proto3" json:"my_allocation,omitempty"`
 	PeerAllocation  uint32                 `protobuf:"varint,3,opt,name=peer_allocation,json=peerAllocation,proto3" json:"peer_allocation,omitempty"`
 	ForwardEndpoint string                 `protobuf:"bytes,4,opt,name=forward_endpoint,json=forwardEndpoint,proto3" json:"forward_endpoint,omitempty"` // host:port the agent sends UDP to
+	ResumeRelays    []string               `protobuf:"bytes,5,rep,name=resume_relays,json=resumeRelays,proto3" json:"resume_relays,omitempty"`          // see IncomingStream.resume_relays
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AllocGranted) Reset() {
 	*x = AllocGranted{}
-	mi := &file_orp_proto_msgTypes[20]
+	mi := &file_orp_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1278,7 +1387,7 @@ func (x *AllocGranted) String() string {
 func (*AllocGranted) ProtoMessage() {}
 
 func (x *AllocGranted) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[20]
+	mi := &file_orp_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1291,7 +1400,7 @@ func (x *AllocGranted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllocGranted.ProtoReflect.Descriptor instead.
 func (*AllocGranted) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{20}
+	return file_orp_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AllocGranted) GetStreamId() uint64 {
@@ -1322,6 +1431,13 @@ func (x *AllocGranted) GetForwardEndpoint() string {
 	return ""
 }
 
+func (x *AllocGranted) GetResumeRelays() []string {
+	if x != nil {
+		return x.ResumeRelays
+	}
+	return nil
+}
+
 // FrameTypeStreamReady (0x152) — relay -> agent (control stream).
 // Sent when policy resolves to relay_mode=splice, right before the
 // relay starts splicing. Tells the agent the relay-mediated data
@@ -1330,13 +1446,14 @@ func (x *AllocGranted) GetForwardEndpoint() string {
 type StreamReady struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	StreamId      uint64                 `protobuf:"varint,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	ResumeRelays  []string               `protobuf:"bytes,2,rep,name=resume_relays,json=resumeRelays,proto3" json:"resume_relays,omitempty"` // see IncomingStream.resume_relays
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StreamReady) Reset() {
 	*x = StreamReady{}
-	mi := &file_orp_proto_msgTypes[21]
+	mi := &file_orp_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +1465,7 @@ func (x *StreamReady) String() string {
 func (*StreamReady) ProtoMessage() {}
 
 func (x *StreamReady) ProtoReflect() protoreflect.Message {
-	mi := &file_orp_proto_msgTypes[21]
+	mi := &file_orp_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +1478,7 @@ func (x *StreamReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamReady.ProtoReflect.Descriptor instead.
 func (*StreamReady) Descriptor() ([]byte, []int) {
-	return file_orp_proto_rawDescGZIP(), []int{21}
+	return file_orp_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StreamReady) GetStreamId() uint64 {
@@ -1369,6 +1486,13 @@ func (x *StreamReady) GetStreamId() uint64 {
 		return x.StreamId
 	}
 	return 0
+}
+
+func (x *StreamReady) GetResumeRelays() []string {
+	if x != nil {
+		return x.ResumeRelays
+	}
+	return nil
 }
 
 var File_orp_proto protoreflect.FileDescriptor
@@ -1379,12 +1503,13 @@ const file_orp_proto_rawDesc = "" +
 	"\x05Hello\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\tR\x0fprotocolVersion\x12\x1b\n" +
 	"\tagent_uri\x18\x02 \x01(\tR\bagentUri\x12\"\n" +
-	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"\x85\x01\n" +
+	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"\xb6\x01\n" +
 	"\bHelloAck\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12-\n" +
 	"\x13server_time_unix_ms\x18\x02 \x01(\x03R\x10serverTimeUnixMs\x12+\n" +
-	"\x11accepted_features\x18\x03 \x03(\tR\x10acceptedFeatures\"L\n" +
+	"\x11accepted_features\x18\x03 \x03(\tR\x10acceptedFeatures\x12/\n" +
+	"\x13successor_endpoints\x18\x04 \x03(\tR\x12successorEndpoints\"L\n" +
 	"\bRegister\x12!\n" +
 	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12\x1d\n" +
 	"\n" +
@@ -1396,12 +1521,20 @@ const file_orp_proto_rawDesc = "" +
 	"OpenStream\x12%\n" +
 	"\x0etarget_service\x18\x01 \x01(\tR\rtargetService\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x1b\n" +
-	"\tstream_id\x18\x03 \x01(\x04R\bstreamId\"\x96\x01\n" +
+	"\tstream_id\x18\x03 \x01(\x04R\bstreamId\"\xbb\x01\n" +
 	"\x0eIncomingStream\x12%\n" +
 	"\x0etarget_service\x18\x01 \x01(\tR\rtargetService\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12(\n" +
 	"\x10source_agent_uri\x18\x03 \x01(\tR\x0esourceAgentUri\x12\x1b\n" +
-	"\tstream_id\x18\x04 \x01(\x04R\bstreamId\"|\n" +
+	"\tstream_id\x18\x04 \x01(\x04R\bstreamId\x12#\n" +
+	"\rresume_relays\x18\x05 \x03(\tR\fresumeRelays\"\x8b\x01\n" +
+	"\x06Goaway\x12\x1d\n" +
+	"\n" +
+	"stream_ids\x18\x01 \x03(\x04R\tstreamIds\x12)\n" +
+	"\x10target_endpoints\x18\x02 \x03(\tR\x0ftargetEndpoints\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x1f\n" +
+	"\vdeadline_ms\x18\x04 \x01(\rR\n" +
+	"deadlineMs\"|\n" +
 	"\x10StreamCheckpoint\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\x04R\bstreamId\x12\x1f\n" +
 	"\vmy_position\x18\x02 \x01(\x04R\n" +
@@ -1462,14 +1595,16 @@ const file_orp_proto_rawDesc = "" +
 	"\fStreamAccept\":\n" +
 	"\fStreamReject\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xa4\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xc9\x01\n" +
 	"\fAllocGranted\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\x04R\bstreamId\x12#\n" +
 	"\rmy_allocation\x18\x02 \x01(\rR\fmyAllocation\x12'\n" +
 	"\x0fpeer_allocation\x18\x03 \x01(\rR\x0epeerAllocation\x12)\n" +
-	"\x10forward_endpoint\x18\x04 \x01(\tR\x0fforwardEndpoint\"*\n" +
+	"\x10forward_endpoint\x18\x04 \x01(\tR\x0fforwardEndpoint\x12#\n" +
+	"\rresume_relays\x18\x05 \x03(\tR\fresumeRelays\"O\n" +
 	"\vStreamReady\x12\x1b\n" +
-	"\tstream_id\x18\x01 \x01(\x04R\bstreamIdB.Z,github.com/boanlab/OutRelay/lib/orp/v1;orpv1b\x06proto3"
+	"\tstream_id\x18\x01 \x01(\x04R\bstreamId\x12#\n" +
+	"\rresume_relays\x18\x02 \x03(\tR\fresumeRelaysB.Z,github.com/boanlab/OutRelay/lib/orp/v1;orpv1b\x06proto3"
 
 var (
 	file_orp_proto_rawDescOnce sync.Once
@@ -1483,7 +1618,7 @@ func file_orp_proto_rawDescGZIP() []byte {
 	return file_orp_proto_rawDescData
 }
 
-var file_orp_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_orp_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_orp_proto_goTypes = []any{
 	(*Hello)(nil),                 // 0: outrelay.orp.v1.Hello
 	(*HelloAck)(nil),              // 1: outrelay.orp.v1.HelloAck
@@ -1491,27 +1626,28 @@ var file_orp_proto_goTypes = []any{
 	(*RegisterAck)(nil),           // 3: outrelay.orp.v1.RegisterAck
 	(*OpenStream)(nil),            // 4: outrelay.orp.v1.OpenStream
 	(*IncomingStream)(nil),        // 5: outrelay.orp.v1.IncomingStream
-	(*StreamCheckpoint)(nil),      // 6: outrelay.orp.v1.StreamCheckpoint
-	(*StreamResume)(nil),          // 7: outrelay.orp.v1.StreamResume
-	(*ObservedAddrQuery)(nil),     // 8: outrelay.orp.v1.ObservedAddrQuery
-	(*ObservedAddrResp)(nil),      // 9: outrelay.orp.v1.ObservedAddrResp
-	(*Candidate)(nil),             // 10: outrelay.orp.v1.Candidate
-	(*CandidateOffer)(nil),        // 11: outrelay.orp.v1.CandidateOffer
-	(*CandidateAnswer)(nil),       // 12: outrelay.orp.v1.CandidateAnswer
-	(*MigrateToP2P)(nil),          // 13: outrelay.orp.v1.MigrateToP2P
-	(*MigrateToRelay)(nil),        // 14: outrelay.orp.v1.MigrateToRelay
-	(*ForwardResume)(nil),         // 15: outrelay.orp.v1.ForwardResume
-	(*ForwardRegister)(nil),       // 16: outrelay.orp.v1.ForwardRegister
-	(*ForwardRegisterReject)(nil), // 17: outrelay.orp.v1.ForwardRegisterReject
-	(*StreamAccept)(nil),          // 18: outrelay.orp.v1.StreamAccept
-	(*StreamReject)(nil),          // 19: outrelay.orp.v1.StreamReject
-	(*AllocGranted)(nil),          // 20: outrelay.orp.v1.AllocGranted
-	(*StreamReady)(nil),           // 21: outrelay.orp.v1.StreamReady
+	(*Goaway)(nil),                // 6: outrelay.orp.v1.Goaway
+	(*StreamCheckpoint)(nil),      // 7: outrelay.orp.v1.StreamCheckpoint
+	(*StreamResume)(nil),          // 8: outrelay.orp.v1.StreamResume
+	(*ObservedAddrQuery)(nil),     // 9: outrelay.orp.v1.ObservedAddrQuery
+	(*ObservedAddrResp)(nil),      // 10: outrelay.orp.v1.ObservedAddrResp
+	(*Candidate)(nil),             // 11: outrelay.orp.v1.Candidate
+	(*CandidateOffer)(nil),        // 12: outrelay.orp.v1.CandidateOffer
+	(*CandidateAnswer)(nil),       // 13: outrelay.orp.v1.CandidateAnswer
+	(*MigrateToP2P)(nil),          // 14: outrelay.orp.v1.MigrateToP2P
+	(*MigrateToRelay)(nil),        // 15: outrelay.orp.v1.MigrateToRelay
+	(*ForwardResume)(nil),         // 16: outrelay.orp.v1.ForwardResume
+	(*ForwardRegister)(nil),       // 17: outrelay.orp.v1.ForwardRegister
+	(*ForwardRegisterReject)(nil), // 18: outrelay.orp.v1.ForwardRegisterReject
+	(*StreamAccept)(nil),          // 19: outrelay.orp.v1.StreamAccept
+	(*StreamReject)(nil),          // 20: outrelay.orp.v1.StreamReject
+	(*AllocGranted)(nil),          // 21: outrelay.orp.v1.AllocGranted
+	(*StreamReady)(nil),           // 22: outrelay.orp.v1.StreamReady
 }
 var file_orp_proto_depIdxs = []int32{
-	10, // 0: outrelay.orp.v1.CandidateOffer.candidates:type_name -> outrelay.orp.v1.Candidate
-	10, // 1: outrelay.orp.v1.CandidateAnswer.candidates:type_name -> outrelay.orp.v1.Candidate
-	10, // 2: outrelay.orp.v1.MigrateToP2P.selected:type_name -> outrelay.orp.v1.Candidate
+	11, // 0: outrelay.orp.v1.CandidateOffer.candidates:type_name -> outrelay.orp.v1.Candidate
+	11, // 1: outrelay.orp.v1.CandidateAnswer.candidates:type_name -> outrelay.orp.v1.Candidate
+	11, // 2: outrelay.orp.v1.MigrateToP2P.selected:type_name -> outrelay.orp.v1.Candidate
 	3,  // [3:3] is the sub-list for method output_type
 	3,  // [3:3] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
@@ -1530,7 +1666,7 @@ func file_orp_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orp_proto_rawDesc), len(file_orp_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

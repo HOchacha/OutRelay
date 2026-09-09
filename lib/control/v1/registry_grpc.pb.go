@@ -49,7 +49,11 @@ type RegistryClient interface {
 	// Watch streams change events for the requested services. Empty
 	// service_names means "all services in tenant".
 	Watch(ctx context.Context, in *WatchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchEvent], error)
-	// UpsertRelay is called at relay startup to register its presence.
+	// UpsertRelay is called at relay startup (and periodically as a
+	// heartbeat) to register its presence. The response returns the
+	// current fleet so the relay can hand agents an ordered list of
+	// successor relays (HELLO_ACK.successor_endpoints and per-stream
+	// resume_relays) before any stream is opened.
 	// Subsequent calls act as heartbeats by updating last_heartbeat.
 	UpsertRelay(ctx context.Context, in *UpsertRelayRequest, opts ...grpc.CallOption) (*UpsertRelayResponse, error)
 }
@@ -144,7 +148,11 @@ type RegistryServer interface {
 	// Watch streams change events for the requested services. Empty
 	// service_names means "all services in tenant".
 	Watch(*WatchRequest, grpc.ServerStreamingServer[WatchEvent]) error
-	// UpsertRelay is called at relay startup to register its presence.
+	// UpsertRelay is called at relay startup (and periodically as a
+	// heartbeat) to register its presence. The response returns the
+	// current fleet so the relay can hand agents an ordered list of
+	// successor relays (HELLO_ACK.successor_endpoints and per-stream
+	// resume_relays) before any stream is opened.
 	// Subsequent calls act as heartbeats by updating last_heartbeat.
 	UpsertRelay(context.Context, *UpsertRelayRequest) (*UpsertRelayResponse, error)
 	mustEmbedUnimplementedRegistryServer()

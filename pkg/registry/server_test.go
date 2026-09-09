@@ -250,3 +250,38 @@ func TestUpsertRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestUpsertRelayReturnsFleet: the response carries every relay the
+// controller knows about (including the caller), so a relay can compute
+// the successor list it hands to agents (resume_relays / successors).
+func TestUpsertRelayReturnsFleet(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	addr, _ := startServer(t, ctx, ":memory:")
+	c := dialClient(t, addr)
+	if _, err := c.UpsertRelay(ctx, &pb.UpsertRelayRequest{
+		Id: "r1", Region: "us-east", Endpoint: "10.0.0.1:7443",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.UpsertRelay(ctx, &pb.UpsertRelayRequest{
+		Id: "r2", Region: "eu-west", Endpoint: "10.0.0.2:7443",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*pb.RelayInstance{}
+	for _, r := range resp.Relays {
+		got[r.Id] = r
+	}
+	if len(got) != 2 {
+		t.Fatalf("fleet size = %d, want 2: %v", len(got), resp.Relays)
+	}
+	if r := got["r1"]; r == nil || r.Region != "us-east" || r.Endpoint != "10.0.0.1:7443" {
+		t.Fatalf("r1 = %v", r)
+	}
+	if r := got["r2"]; r == nil || r.Region != "eu-west" || r.Endpoint != "10.0.0.2:7443" {
+		t.Fatalf("r2 = %v", r)
+	}
+}

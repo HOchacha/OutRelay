@@ -20,6 +20,11 @@ message HelloAck {
   string session_id = 1;
   int64 server_time_unix_ms = 2;
   repeated string accepted_features = 3;
+  // successor_endpoints is the ordered list of relays (host:port) the
+  // agent should try, in order, if this relay becomes unreachable.
+  // Delivered at HELLO time because a crashed relay cannot tell anyone
+  // where to go afterwards. May be empty (single-relay deployments).
+  repeated string successor_endpoints = 4;
 }
 
 // FrameTypeRegister (0x003) — agent -> relay.
@@ -60,6 +65,34 @@ message IncomingStream {
   string method = 2;
   string source_agent_uri = 3; // caller identity for policy / audit
   uint64 stream_id = 4;
+  // resume_relays: where to send STREAM_RESUME for this stream if the
+  // current relay dies. The relay sends the *same* ordered list to the
+  // consumer (in STREAM_READY / ALLOC_GRANTED) so both halves converge
+  // on the same successor without coordination.
+  repeated string resume_relays = 5;
+}
+
+// FrameTypeGoaway (0x0FF) — relay -> agent (control stream).
+//
+// Planned relocation. The relay asks the agent to move its streams
+// elsewhere *before* the relay goes away (drain, upgrade, preempt,
+// rebalance). The agent forces a STREAM_CHECKPOINT, closes its link
+// and reconnects with STREAM_RESUME to the first reachable target;
+// the peer half of every stream receives the same GOAWAY (same
+// targets) from the same relay, so both halves meet on the same
+// successor. After deadline_ms the relay closes the link itself and
+// the agent falls back to the ordinary crash-recovery path.
+message Goaway {
+  // stream_ids limits the request to these streams. Empty means every
+  // stream on this link, plus the link itself (re-home). Agents that
+  // hold a single link per session treat any GOAWAY as empty.
+  repeated uint64 stream_ids = 1;
+  // target_endpoints (host:port, in preference order) overrides the
+  // resume_relays / successor_endpoints the agent already holds.
+  // Empty means "use what you were given at stream open".
+  repeated string target_endpoints = 2;
+  string reason = 3;      // drain | upgrade | preempt | rebalance
+  uint32 deadline_ms = 4; // relay force-closes the link after this
 }
 
 // FrameTypeStreamCheckpoint (0x110) — agent -> agent (relay forwards).
@@ -230,6 +263,7 @@ message AllocGranted {
   uint32 my_allocation      = 2;
   uint32 peer_allocation    = 3;
   string forward_endpoint   = 4; // host:port the agent sends UDP to
+  repeated string resume_relays = 5; // see IncomingStream.resume_relays
 }
 
 // FrameTypeStreamReady (0x152) — relay -> agent (control stream).
@@ -239,4 +273,5 @@ message AllocGranted {
 // bytes on the data stream.
 message StreamReady {
   uint64 stream_id = 1;
+  repeated string resume_relays = 2; // see IncomingStream.resume_relays
 }

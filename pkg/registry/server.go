@@ -13,10 +13,17 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	pb "github.com/boanlab/OutRelay/lib/control/v1"
 	"github.com/boanlab/OutRelay/pkg/registry/store"
 )
+
+// RelayLivenessWindow bounds how stale a relay's heartbeat may be
+// before UpsertRelay stops reporting it to the rest of the fleet. It
+// must exceed the relay's heartbeat period with margin so a healthy
+// relay never flickers out of successor lists.
+const RelayLivenessWindow = 3 * time.Minute
 
 // Server implements pb.RegistryServer.
 type Server struct {
@@ -153,9 +160,22 @@ func (s *Server) UpsertRelay(ctx context.Context, req *pb.UpsertRelayRequest) (*
 			"relay_id", req.Id, "region", req.Region, "endpoint", req.Endpoint, "err", err)
 		return nil, err
 	}
+	fleet, err := s.store.ListRelays(ctx, time.Now().Add(-RelayLivenessWindow))
+	if err != nil {
+		s.logger.Warn("registry: list relays failed", "relay_id", req.Id, "err", err)
+		return nil, err
+	}
+	resp := &pb.UpsertRelayResponse{}
+	for _, r := range fleet {
+		resp.Relays = append(resp.Relays, &pb.RelayInstance{
+			Id: r.ID, Region: r.Region, Endpoint: r.Endpoint,
+			LastHeartbeatUnixMs: r.LastHeartbeatUnixMs,
+		})
+	}
 	s.logger.Debug("registry: relay upserted",
-		"relay_id", req.Id, "region", req.Region, "endpoint", req.Endpoint)
-	return &pb.UpsertRelayResponse{}, nil
+		"relay_id", req.Id, "region", req.Region, "endpoint", req.Endpoint,
+		"fleet", len(resp.Relays))
+	return resp, nil
 }
 
 // Watch streams change events. The stream stays open until the client

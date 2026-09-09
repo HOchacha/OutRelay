@@ -255,6 +255,43 @@ func (s *Store) UpsertRelay(ctx context.Context, id, region, endpoint string) er
 	return nil
 }
 
+// RelayInstance is one row of relay_instances.
+type RelayInstance struct {
+	ID                  string
+	Region              string
+	Endpoint            string
+	LastHeartbeatUnixMs int64
+}
+
+// ListRelays returns every relay whose heartbeat is newer than
+// since (ordered by id). since <= 0 disables the liveness filter.
+func (s *Store) ListRelays(ctx context.Context, since time.Time) ([]RelayInstance, error) {
+	var cutoff int64
+	if !since.IsZero() {
+		cutoff = since.UnixMilli()
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, region, endpoint, last_heartbeat_unix_ms
+		FROM relay_instances
+		WHERE last_heartbeat_unix_ms >= ?
+		ORDER BY id`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("store: list relays: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []RelayInstance
+	for rows.Next() {
+		var r RelayInstance
+		var region sql.NullString
+		if err := rows.Scan(&r.ID, &region, &r.Endpoint, &r.LastHeartbeatUnixMs); err != nil {
+			return nil, fmt.Errorf("store: list relays scan: %w", err)
+		}
+		r.Region = region.String
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // CountServices returns the row count of the services table (helper
 // for tests and metrics).
 func (s *Store) CountServices(ctx context.Context) (int, error) {

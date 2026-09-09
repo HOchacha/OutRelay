@@ -27,7 +27,11 @@ service Registry {
   // service_names means "all services in tenant".
   rpc Watch(WatchRequest) returns (stream WatchEvent);
 
-  // UpsertRelay is called at relay startup to register its presence.
+  // UpsertRelay is called at relay startup (and periodically as a
+  // heartbeat) to register its presence. The response returns the
+  // current fleet so the relay can hand agents an ordered list of
+  // successor relays (HELLO_ACK.successor_endpoints and per-stream
+  // resume_relays) before any stream is opened.
   // Subsequent calls act as heartbeats by updating last_heartbeat.
   rpc UpsertRelay(UpsertRelayRequest) returns (UpsertRelayResponse);
 }
@@ -105,4 +109,16 @@ message UpsertRelayRequest {
   string endpoint = 3;
 }
 
-message UpsertRelayResponse {}
+message UpsertRelayResponse {
+  // Every relay the controller currently knows about, including the
+  // caller. Relays whose heartbeat is older than the controller's
+  // liveness window are omitted.
+  repeated RelayInstance relays = 1;
+}
+
+message RelayInstance {
+  string id                     = 1;
+  string region                 = 2;
+  string endpoint               = 3;
+  int64  last_heartbeat_unix_ms = 4;
+}

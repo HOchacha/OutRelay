@@ -658,7 +658,11 @@ func (x *UpsertRelayRequest) GetEndpoint() string {
 }
 
 type UpsertRelayResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every relay the controller currently knows about, including the
+	// caller. Relays whose heartbeat is older than the controller's
+	// liveness window are omitted.
+	Relays        []*RelayInstance `protobuf:"bytes,1,rep,name=relays,proto3" json:"relays,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -691,6 +695,81 @@ func (x *UpsertRelayResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use UpsertRelayResponse.ProtoReflect.Descriptor instead.
 func (*UpsertRelayResponse) Descriptor() ([]byte, []int) {
 	return file_registry_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UpsertRelayResponse) GetRelays() []*RelayInstance {
+	if x != nil {
+		return x.Relays
+	}
+	return nil
+}
+
+type RelayInstance struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Id                  string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Region              string                 `protobuf:"bytes,2,opt,name=region,proto3" json:"region,omitempty"`
+	Endpoint            string                 `protobuf:"bytes,3,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	LastHeartbeatUnixMs int64                  `protobuf:"varint,4,opt,name=last_heartbeat_unix_ms,json=lastHeartbeatUnixMs,proto3" json:"last_heartbeat_unix_ms,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *RelayInstance) Reset() {
+	*x = RelayInstance{}
+	mi := &file_registry_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RelayInstance) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RelayInstance) ProtoMessage() {}
+
+func (x *RelayInstance) ProtoReflect() protoreflect.Message {
+	mi := &file_registry_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RelayInstance.ProtoReflect.Descriptor instead.
+func (*RelayInstance) Descriptor() ([]byte, []int) {
+	return file_registry_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RelayInstance) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RelayInstance) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+func (x *RelayInstance) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *RelayInstance) GetLastHeartbeatUnixMs() int64 {
+	if x != nil {
+		return x.LastHeartbeatUnixMs
+	}
+	return 0
 }
 
 var File_registry_proto protoreflect.FileDescriptor
@@ -739,8 +818,14 @@ const file_registry_proto_rawDesc = "" +
 	"\x12UpsertRelayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06region\x18\x02 \x01(\tR\x06region\x12\x1a\n" +
-	"\bendpoint\x18\x03 \x01(\tR\bendpoint\"\x15\n" +
-	"\x13UpsertRelayResponse*[\n" +
+	"\bendpoint\x18\x03 \x01(\tR\bendpoint\"Q\n" +
+	"\x13UpsertRelayResponse\x12:\n" +
+	"\x06relays\x18\x01 \x03(\v2\".outrelay.control.v1.RelayInstanceR\x06relays\"\x88\x01\n" +
+	"\rRelayInstance\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06region\x18\x02 \x01(\tR\x06region\x12\x1a\n" +
+	"\bendpoint\x18\x03 \x01(\tR\bendpoint\x123\n" +
+	"\x16last_heartbeat_unix_ms\x18\x04 \x01(\x03R\x13lastHeartbeatUnixMs*[\n" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13EVENT_KIND_REGISTER\x10\x01\x12\x19\n" +
@@ -765,7 +850,7 @@ func file_registry_proto_rawDescGZIP() []byte {
 }
 
 var file_registry_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_registry_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_registry_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_registry_proto_goTypes = []any{
 	(EventKind)(0),                  // 0: outrelay.control.v1.EventKind
 	(*RegisterServiceRequest)(nil),  // 1: outrelay.control.v1.RegisterServiceRequest
@@ -779,26 +864,28 @@ var file_registry_proto_goTypes = []any{
 	(*WatchEvent)(nil),              // 9: outrelay.control.v1.WatchEvent
 	(*UpsertRelayRequest)(nil),      // 10: outrelay.control.v1.UpsertRelayRequest
 	(*UpsertRelayResponse)(nil),     // 11: outrelay.control.v1.UpsertRelayResponse
+	(*RelayInstance)(nil),           // 12: outrelay.control.v1.RelayInstance
 }
 var file_registry_proto_depIdxs = []int32{
 	6,  // 0: outrelay.control.v1.ResolveResponse.providers:type_name -> outrelay.control.v1.Provider
 	0,  // 1: outrelay.control.v1.WatchEvent.kind:type_name -> outrelay.control.v1.EventKind
 	6,  // 2: outrelay.control.v1.WatchEvent.provider:type_name -> outrelay.control.v1.Provider
-	1,  // 3: outrelay.control.v1.Registry.RegisterService:input_type -> outrelay.control.v1.RegisterServiceRequest
-	3,  // 4: outrelay.control.v1.Registry.DeregisterAgent:input_type -> outrelay.control.v1.DeregisterAgentRequest
-	5,  // 5: outrelay.control.v1.Registry.Resolve:input_type -> outrelay.control.v1.ResolveRequest
-	8,  // 6: outrelay.control.v1.Registry.Watch:input_type -> outrelay.control.v1.WatchRequest
-	10, // 7: outrelay.control.v1.Registry.UpsertRelay:input_type -> outrelay.control.v1.UpsertRelayRequest
-	2,  // 8: outrelay.control.v1.Registry.RegisterService:output_type -> outrelay.control.v1.RegisterServiceResponse
-	4,  // 9: outrelay.control.v1.Registry.DeregisterAgent:output_type -> outrelay.control.v1.DeregisterAgentResponse
-	7,  // 10: outrelay.control.v1.Registry.Resolve:output_type -> outrelay.control.v1.ResolveResponse
-	9,  // 11: outrelay.control.v1.Registry.Watch:output_type -> outrelay.control.v1.WatchEvent
-	11, // 12: outrelay.control.v1.Registry.UpsertRelay:output_type -> outrelay.control.v1.UpsertRelayResponse
-	8,  // [8:13] is the sub-list for method output_type
-	3,  // [3:8] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	12, // 3: outrelay.control.v1.UpsertRelayResponse.relays:type_name -> outrelay.control.v1.RelayInstance
+	1,  // 4: outrelay.control.v1.Registry.RegisterService:input_type -> outrelay.control.v1.RegisterServiceRequest
+	3,  // 5: outrelay.control.v1.Registry.DeregisterAgent:input_type -> outrelay.control.v1.DeregisterAgentRequest
+	5,  // 6: outrelay.control.v1.Registry.Resolve:input_type -> outrelay.control.v1.ResolveRequest
+	8,  // 7: outrelay.control.v1.Registry.Watch:input_type -> outrelay.control.v1.WatchRequest
+	10, // 8: outrelay.control.v1.Registry.UpsertRelay:input_type -> outrelay.control.v1.UpsertRelayRequest
+	2,  // 9: outrelay.control.v1.Registry.RegisterService:output_type -> outrelay.control.v1.RegisterServiceResponse
+	4,  // 10: outrelay.control.v1.Registry.DeregisterAgent:output_type -> outrelay.control.v1.DeregisterAgentResponse
+	7,  // 11: outrelay.control.v1.Registry.Resolve:output_type -> outrelay.control.v1.ResolveResponse
+	9,  // 12: outrelay.control.v1.Registry.Watch:output_type -> outrelay.control.v1.WatchEvent
+	11, // 13: outrelay.control.v1.Registry.UpsertRelay:output_type -> outrelay.control.v1.UpsertRelayResponse
+	9,  // [9:14] is the sub-list for method output_type
+	4,  // [4:9] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_registry_proto_init() }
@@ -812,7 +899,7 @@ func file_registry_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_registry_proto_rawDesc), len(file_registry_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
