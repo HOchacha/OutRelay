@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -49,6 +50,7 @@ func main() {
 		logFormat   = flag.String("log-format", "text", "log format: text or json")
 		logLevel    = flag.String("log-level", "info", "log level: debug, info, warn, error")
 		showVersion = flag.Bool("version", false, "print version and exit")
+		stopTimeout = flag.Duration("stop-timeout", 5*time.Second, "max wait for in-flight RPCs on SIGTERM before forcing the gRPC server closed")
 		// mTLS for the gRPC listener. All three flags must be set
 		// together to enable TLS; if any is empty the server falls
 		// back to insecure plaintext (current default — preserves
@@ -96,8 +98,10 @@ func main() {
 		logger.Warn("controller: gRPC TLS disabled — peers connect in plaintext (set -cert/-key/-ca to enable)")
 	}
 	srv := grpc.NewServer(srvOpts...)
-	pb.RegisterRegistryServer(srv, registry.New(st, logger))
-	pb.RegisterPolicyServer(srv, policy.New(st, logger))
+	regSrv := registry.New(st, logger)
+	polSrv := policy.New(st, logger)
+	pb.RegisterRegistryServer(srv, regSrv)
+	pb.RegisterPolicyServer(srv, polSrv)
 	pb.RegisterAuditServer(srv, audit.New(st, obsReg, logger))
 
 	ln, err := net.Listen("tcp", *listen)
@@ -110,8 +114,21 @@ func main() {
 	go func() {
 		<-ctx.Done()
 		logger.Info("controller: graceful stop starting")
-		srv.GracefulStop()
-		logger.Info("controller: graceful stop complete")
+		// Relays hold their registry/policy Watch streams open for
+		// life, and GracefulStop waits for every in-flight RPC — so
+		// end the watches first, and cap the wait so a stuck RPC
+		// cannot hold the process until systemd SIGKILLs it.
+		regSrv.Close()
+		polSrv.Close()
+		stopped := make(chan struct{})
+		go func() { srv.GracefulStop(); close(stopped) }()
+		select {
+		case <-stopped:
+			logger.Info("controller: graceful stop complete")
+		case <-time.After(*stopTimeout):
+			logger.Warn("controller: graceful stop timed out; forcing", "timeout", *stopTimeout)
+			srv.Stop()
+		}
 	}()
 	if err := srv.Serve(ln); err != nil {
 		logger.Error("serve", "err", err)

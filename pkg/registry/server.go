@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	pb "github.com/boanlab/OutRelay/lib/control/v1"
 	"github.com/boanlab/OutRelay/pkg/registry/store"
 )
@@ -35,6 +38,12 @@ type Server struct {
 	mu        sync.Mutex
 	watchers  map[*watcher]struct{}
 	nextWatch atomic.Uint64
+
+	// stopC is closed by Close; every open Watch returns on it so a
+	// grpc.Server.GracefulStop that follows is not held up by the
+	// long-lived watch streams relays keep open for their whole life.
+	stopC    chan struct{}
+	stopOnce sync.Once
 }
 
 // New constructs a Server backed by the given store. A nil logger
@@ -47,6 +56,7 @@ func New(s *store.Store, logger *slog.Logger) *Server {
 		store:    s,
 		logger:   logger,
 		watchers: map[*watcher]struct{}{},
+		stopC:    make(chan struct{}),
 	}
 }
 
@@ -204,6 +214,8 @@ func (s *Server) Watch(req *pb.WatchRequest, stream pb.Registry_WatchServer) err
 		select {
 		case <-stream.Context().Done():
 			return nil
+		case <-s.stopC:
+			return status.Error(codes.Unavailable, "registry: server shutting down")
 		case ev, ok := <-w.ch:
 			if !ok {
 				s.logger.Warn("registry: watcher dropped (slow consumer)",
@@ -276,4 +288,11 @@ func nameSet(names []string) map[string]struct{} {
 		m[n] = struct{}{}
 	}
 	return m
+}
+
+// Close ends every open Watch stream with codes.Unavailable so watchers
+// reconnect (and re-snapshot) against the next controller instance.
+// Call it before grpc.Server.GracefulStop; safe to call more than once.
+func (s *Server) Close() {
+	s.stopOnce.Do(func() { close(s.stopC) })
 }

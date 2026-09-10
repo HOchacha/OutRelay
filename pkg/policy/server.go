@@ -21,6 +21,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	pb "github.com/boanlab/OutRelay/lib/control/v1"
 	"github.com/boanlab/OutRelay/pkg/registry/store"
 )
@@ -34,13 +37,19 @@ type Server struct {
 	mu        sync.Mutex
 	watchers  map[*watcher]struct{}
 	nextWatch atomic.Uint64
+
+	// stopC is closed by Close; every open Watch returns on it so a
+	// grpc.Server.GracefulStop that follows is not held up by the
+	// long-lived watch streams relays keep open for their whole life.
+	stopC    chan struct{}
+	stopOnce sync.Once
 }
 
 func New(s *store.Store, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Server{store: s, logger: logger, watchers: map[*watcher]struct{}{}}
+	return &Server{store: s, logger: logger, watchers: map[*watcher]struct{}{}, stopC: make(chan struct{})}
 }
 
 func (s *Server) AddPolicy(ctx context.Context, req *pb.AddPolicyRequest) (*pb.AddPolicyResponse, error) {
@@ -178,6 +187,8 @@ func (s *Server) Watch(req *pb.WatchPoliciesRequest, stream pb.Policy_WatchServe
 		select {
 		case <-stream.Context().Done():
 			return nil
+		case <-s.stopC:
+			return status.Error(codes.Unavailable, "policy: server shutting down")
 		case ev, ok := <-w.ch:
 			if !ok {
 				s.logger.Warn("policy: watcher dropped (slow consumer)",
@@ -297,4 +308,11 @@ func relayModePB(s string) pb.RelayMode {
 		return pb.RelayMode_RELAY_MODE_FORWARD
 	}
 	return pb.RelayMode_RELAY_MODE_SPLICE
+}
+
+// Close ends every open Watch stream with codes.Unavailable so watchers
+// reconnect (and re-snapshot) against the next controller instance.
+// Call it before grpc.Server.GracefulStop; safe to call more than once.
+func (s *Server) Close() {
+	s.stopOnce.Do(func() { close(s.stopC) })
 }
