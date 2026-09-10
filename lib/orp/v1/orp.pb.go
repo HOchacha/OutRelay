@@ -1301,11 +1301,22 @@ func (*StreamAccept) Descriptor() ([]byte, []int) {
 	return file_orp_proto_rawDescGZIP(), []int{19}
 }
 
-// FrameTypeStreamReject (0x013) — provider-side agent -> relay.
+// FrameTypeStreamReject (0x013) — provider-side agent -> relay, and
+// relay -> consumer-side agent.
+//
+// Toward the consumer the relay writes it twice: once on the data
+// stream it is about to close (the original, stream-scoped form —
+// stream_id is 0 there) and once mirrored on the consumer's stream-0
+// control stream with stream_id set. The control-stream copy is what
+// lets the agent resolve its post-OPEN_STREAM wait for
+// {STREAM_READY | ALLOC_GRANTED} negatively instead of timing out and
+// bridging the data stream — which would hand the reject frame bytes
+// to the application as payload.
 type StreamReject struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Code          uint32                 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
 	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	StreamId      uint64                 `protobuf:"varint,3,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"` // set only on the control-stream mirror
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1352,6 +1363,13 @@ func (x *StreamReject) GetReason() string {
 		return x.Reason
 	}
 	return ""
+}
+
+func (x *StreamReject) GetStreamId() uint64 {
+	if x != nil {
+		return x.StreamId
+	}
+	return 0
 }
 
 // FrameTypeAllocGranted (0x151) — relay -> agent (control stream).
@@ -1592,10 +1610,11 @@ const file_orp_proto_rawDesc = "" +
 	"\x15ForwardRegisterReject\x12\x19\n" +
 	"\balloc_id\x18\x01 \x01(\rR\aallocId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x0e\n" +
-	"\fStreamAccept\":\n" +
+	"\fStreamAccept\"W\n" +
 	"\fStreamReject\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xc9\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1b\n" +
+	"\tstream_id\x18\x03 \x01(\x04R\bstreamId\"\xc9\x01\n" +
 	"\fAllocGranted\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\x04R\bstreamId\x12#\n" +
 	"\rmy_allocation\x18\x02 \x01(\rR\fmyAllocation\x12'\n" +

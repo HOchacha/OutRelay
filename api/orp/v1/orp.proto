@@ -244,10 +244,21 @@ message ForwardRegisterReject {
 // FrameTypeStreamAccept (0x012) — provider-side agent -> relay.
 message StreamAccept {}
 
-// FrameTypeStreamReject (0x013) — provider-side agent -> relay.
+// FrameTypeStreamReject (0x013) — provider-side agent -> relay, and
+// relay -> consumer-side agent.
+//
+// Toward the consumer the relay writes it twice: once on the data
+// stream it is about to close (the original, stream-scoped form —
+// stream_id is 0 there) and once mirrored on the consumer's stream-0
+// control stream with stream_id set. The control-stream copy is what
+// lets the agent resolve its post-OPEN_STREAM wait for
+// {STREAM_READY | ALLOC_GRANTED} negatively instead of timing out and
+// bridging the data stream — which would hand the reject frame bytes
+// to the application as payload.
 message StreamReject {
   uint32 code = 1;
   string reason = 2;
+  uint64 stream_id = 3; // set only on the control-stream mirror
 }
 
 // FrameTypeAllocGranted (0x151) — relay -> agent (control stream).
